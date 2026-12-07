@@ -3,30 +3,46 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    flake-utils.url = "github:numtide/flake-utils";
-
-    zig = {
-      url = "github:mitchellh/zig-overlay";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    zls = {
-      url = "github:zigtools/zls";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
+    flake-parts.url = "github:hercules-ci/flake-parts";
+    zig-flake.url = "github:mikastiv/zig-flake";
+    zig-flake.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = { self, nixpkgs, zig, zls, flake-utils }:
-    flake-utils.lib.eachDefaultSystem (system:
-      let
-        pkgs = import nixpkgs { inherit system; };
-      in {
-        devShells.default = pkgs.mkShell {
-          nativeBuildInputs = [
-            zig.packages.${system}."0.16.0"
-            zls.packages.${system}.zls
-          ];
-        };
-      });
-}
+  outputs =
+    inputs@{
+      self,
+      flake-parts,
+      ...
+    }:
+    flake-parts.lib.mkFlake { inherit inputs; } {
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
 
+      perSystem =
+        {
+          pkgs,
+          system,
+          inputs',
+          ...
+        }:
+
+        let
+          zig = inputs'.zig-flake.packages.zig_0_17_1;
+          runtimeLibs = [ ];
+        in
+        {
+          devShells.default = pkgs.mkShell {
+            buildInputs = runtimeLibs;
+            nativeBuildInputs = [
+              zig
+              pkgs.pkg-config
+            ]
+            ++ pkgs.lib.optional (zig ? zls) zig.zls;
+
+            LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
+          };
+        };
+    };
+}
