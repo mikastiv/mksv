@@ -517,7 +517,7 @@ pub fn getExtensionValue(self: *const Gltf, comptime T: type, allocator: std.mem
     return try std.json.parseFromValueLeaky(T, allocator, value, .{ .ignore_unknown_fields = true });
 }
 
-pub fn loadUri(allocator: std.mem.Allocator, io: std.Io, basedir: []const u8, uri: []const u8) !?[]u8 {
+pub fn loadUri(allocator: std.mem.Allocator, io: std.Io, basedir: []const u8, uri: []const u8) ![]u8 {
     if (std.mem.startsWith(u8, uri, "data:")) @panic("unimplemented");
 
     const dir = try std.Io.Dir.cwd().openDir(io, basedir, .{});
