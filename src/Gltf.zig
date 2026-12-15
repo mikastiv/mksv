@@ -99,6 +99,17 @@ pub const Accessor = struct {
                 .float => @sizeOf(f32),
             };
         }
+
+        pub fn intType(comptime self: ComponentType) type {
+            return switch (self) {
+                .byte => i8,
+                .unsigned_byte => u8,
+                .short => i16,
+                .unsigned_short => u16,
+                .unsigned_int => u32,
+                .float => f32,
+            };
+        }
     };
 
     pub const Type = enum {
