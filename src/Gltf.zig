@@ -23,24 +23,24 @@ pub const Vec3 = [3]Number;
 pub const Vec4 = [4]Number;
 pub const Mat4 = [16]Number;
 
-accessors: ?[]Accessor = null,
-animations: ?[]Animation = null,
+accessors: []Accessor = &.{},
+animations: []Animation = &.{},
 asset: Asset,
-buffers: ?[]Buffer = null,
-bufferViews: ?[]BufferView = null,
-cameras: ?[]Camera = null,
-images: ?[]Image = null,
-materials: ?[]Material = null,
-meshes: ?[]Mesh = null,
-nodes: ?[]Node = null,
-samplers: ?[]Sampler = null,
+buffers: []Buffer = &.{},
+bufferViews: []BufferView = &.{},
+cameras: []Camera = &.{},
+images: []Image = &.{},
+materials: []Material = &.{},
+meshes: []Mesh = &.{},
+nodes: []Node = &.{},
+samplers: []Sampler = &.{},
 scene: ?Integer = null,
-scenes: ?[]Scene = null,
-skins: ?[]Skin = null,
-textures: ?[]Texture = null,
+scenes: []Scene = &.{},
+skins: []Skin = &.{},
+textures: []Texture = &.{},
 extensions: ?Extensions = null,
-extensionsUsed: ?[]const []const u8 = null,
-extensionsRequired: ?[]const []const u8 = null,
+extensionsUsed: []const []const u8 = &.{},
+extensionsRequired: []const []const u8 = &.{},
 extras: ?Extras = null,
 binary: ?[]const u8 = null,
 
@@ -188,7 +188,7 @@ pub const Accessor = struct {
         const element_size = self.elementSize();
         assert(element_size == packed_size); // TODO: decode padded matrix columns.
 
-        const buffer_view = &gltf.bufferViews.?[self.bufferView.?];
+        const buffer_view = &gltf.bufferViews[self.bufferView.?];
 
         const stride = if (buffer_view.byteStride) |stride| stride else element_size;
         const start = @as(usize, self.byteOffset) + buffer_view.byteOffset;
@@ -228,7 +228,7 @@ pub const BufferView = struct {
 };
 
 pub const Scene = struct {
-    nodes: ?[]Integer = null,
+    nodes: []Integer = &.{},
     name: ?[]const u8 = null,
     extensions: ?Extensions = null,
     extras: ?Extras = null,
@@ -236,7 +236,7 @@ pub const Scene = struct {
 
 pub const Node = struct {
     camera: ?Integer = null,
-    children: ?[]Integer = null,
+    children: []Integer = &.{},
     skin: ?Integer = null,
     matrix: ?Mat4 = null,
     mesh: ?Integer = null,
@@ -532,627 +532,603 @@ pub fn validate(self: *const Gltf, allocator: std.mem.Allocator, diagnostics: *?
         return error.UnsupportedGltfVersion;
     }
 
-    if (self.accessors) |accessors| {
-        for (accessors, 0..) |accessor, i| {
-            if (accessor.bufferView) |bufferView| {
-                if (!validIndex(bufferView, self.bufferViews)) {
-                    diagnostics.* = try allocator.print("accessors[{d}].bufferView refers to a bufferView ({d}) that doesn't exist", .{ i, bufferView });
-                    return error.InvalidGltf;
-                }
-            }
-
-            const component_size = accessor.componentType.size();
-            if (accessor.byteOffset % component_size != 0) {
-                diagnostics.* = try allocator.print("accessors[{d}].byteOffset % componentType's size ({d}) != 0", .{ i, component_size });
+    for (self.accessors, 0..) |accessor, i| {
+        if (accessor.bufferView) |bufferView| {
+            if (!validIndex(bufferView, self.bufferViews)) {
+                diagnostics.* = try allocator.print("accessors[{d}].bufferView refers to a bufferView ({d}) that doesn't exist", .{ i, bufferView });
                 return error.InvalidGltf;
             }
+        }
 
-            if (accessor.componentType == .unsigned_int) {
-                if (self.meshes) |meshes| {
-                    loop: for (meshes) |mesh| {
-                        for (mesh.primitives) |primitive| {
-                            if (primitive.indices) |indices| {
-                                if (indices == i) break :loop;
-                            }
-                        }
-                    } else {
-                        diagnostics.* = try allocator.print("accessors[{d}].componentType is unsigned_int but is not refered by any mesh.primitive.indices", .{i});
-                        return error.InvalidGltf;
+        const component_size = accessor.componentType.size();
+        if (accessor.byteOffset % component_size != 0) {
+            diagnostics.* = try allocator.print("accessors[{d}].byteOffset % componentType's size ({d}) != 0", .{ i, component_size });
+            return error.InvalidGltf;
+        }
+
+        if (accessor.componentType == .unsigned_int) {
+            loop: for (self.meshes) |mesh| {
+                for (mesh.primitives) |primitive| {
+                    if (primitive.indices) |indices| {
+                        if (indices == i) break :loop;
                     }
-                } else {
-                    diagnostics.* = try allocator.print("accessors[{d}].componentType is unsigned_int but is not refered by any mesh.primitive.indices", .{i});
-                    return error.InvalidGltf;
                 }
-
-                if (accessor.type != .SCALAR) {
-                    diagnostics.* = try allocator.print("accessors[{d}].type is not SCALAR but is refered by a mesh.primitive.indices", .{i});
-                    return error.InvalidGltf;
-                }
-            }
-
-            if (accessor.normalized and (accessor.componentType == .float or accessor.componentType == .unsigned_int)) {
-                diagnostics.* = try allocator.print("accessors[{d}].normalized is true but accessor[{d}].componentType is {t}", .{ i, i, accessor.componentType });
+            } else {
+                diagnostics.* = try allocator.print("accessors[{d}].componentType is unsigned_int but is not refered by any mesh.primitive.indices", .{i});
                 return error.InvalidGltf;
             }
 
-            if (accessor.count < 1) {
-                diagnostics.* = try allocator.print("accessors[{d}].count < 1", .{i});
+            if (accessor.type != .SCALAR) {
+                diagnostics.* = try allocator.print("accessors[{d}].type is not SCALAR but is refered by a mesh.primitive.indices", .{i});
+                return error.InvalidGltf;
+            }
+        }
+
+        if (accessor.normalized and (accessor.componentType == .float or accessor.componentType == .unsigned_int)) {
+            diagnostics.* = try allocator.print("accessors[{d}].normalized is true but accessor[{d}].componentType is {t}", .{ i, i, accessor.componentType });
+            return error.InvalidGltf;
+        }
+
+        if (accessor.count < 1) {
+            diagnostics.* = try allocator.print("accessors[{d}].count < 1", .{i});
+            return error.InvalidGltf;
+        }
+
+        if (accessor.bufferView) |bufferView| {
+            const view = &self.bufferViews[bufferView];
+            if (view.byteOffset % component_size != 0) {
+                diagnostics.* = try allocator.print("accessors[{d}].bufferView.byteOffset % componentType's size ({d}) != 0", .{ i, component_size });
                 return error.InvalidGltf;
             }
 
-            if (accessor.bufferView) |bufferView| {
-                const view = &self.bufferViews.?[bufferView];
-                if (view.byteOffset % component_size != 0) {
-                    diagnostics.* = try allocator.print("accessors[{d}].bufferView.byteOffset % componentType's size ({d}) != 0", .{ i, component_size });
-                    return error.InvalidGltf;
-                }
-
-                const element_size = accessor.elementSize();
-                const stride = view.byteStride orelse element_size;
-                if (stride < element_size) {
-                    diagnostics.* = try allocator.print("accessors[{d}].bufferView.byteStride < element size ({d})", .{ i, element_size });
-                    return error.InvalidGltf;
-                }
-                if (stride % component_size != 0) {
-                    diagnostics.* = try allocator.print("accessors[{d}].bufferView.byteStride % componentType's size ({d}) != 0", .{ i, component_size });
-                    return error.InvalidGltf;
-                }
-
-                // Widen before arithmetic: offset, count, and stride are all u32.
-                const end = @as(u64, accessor.byteOffset) + @as(u64, accessor.count - 1) * stride + element_size;
-                if (end > view.byteLength) {
-                    diagnostics.* = try allocator.print("accessors[{d}] exceeds its bufferView's byteLength", .{i});
-                    return error.InvalidGltf;
-                }
-            } else if (accessor.byteOffset != 0) {
-                diagnostics.* = try allocator.print("accessors[{d}].byteOffset != 0 but accessors[{d}].bufferView == null", .{ i, i });
+            const element_size = accessor.elementSize();
+            const stride = view.byteStride orelse element_size;
+            if (stride < element_size) {
+                diagnostics.* = try allocator.print("accessors[{d}].bufferView.byteStride < element size ({d})", .{ i, element_size });
+                return error.InvalidGltf;
+            }
+            if (stride % component_size != 0) {
+                diagnostics.* = try allocator.print("accessors[{d}].bufferView.byteStride % componentType's size ({d}) != 0", .{ i, component_size });
                 return error.InvalidGltf;
             }
 
-            const component_count = accessor.type.componentCount();
-            if (accessor.max) |max| {
-                if (max.len != component_count) {
-                    diagnostics.* = try allocator.print("accessors[{d}].max != type's component count ({d})", .{ i, component_count });
-                    return error.InvalidGltf;
-                }
+            // Widen before arithmetic: offset, count, and stride are all u32.
+            const end = @as(u64, accessor.byteOffset) + @as(u64, accessor.count - 1) * stride + element_size;
+            if (end > view.byteLength) {
+                diagnostics.* = try allocator.print("accessors[{d}] exceeds its bufferView's byteLength", .{i});
+                return error.InvalidGltf;
             }
+        } else if (accessor.byteOffset != 0) {
+            diagnostics.* = try allocator.print("accessors[{d}].byteOffset != 0 but accessors[{d}].bufferView == null", .{ i, i });
+            return error.InvalidGltf;
+        }
 
-            if (accessor.min) |min| {
-                if (min.len != component_count) {
-                    diagnostics.* = try allocator.print("accessors[{d}].min != type's component count ({d})", .{ i, component_count });
-                    return error.InvalidGltf;
-                }
+        const component_count = accessor.type.componentCount();
+        if (accessor.max) |max| {
+            if (max.len != component_count) {
+                diagnostics.* = try allocator.print("accessors[{d}].max != type's component count ({d})", .{ i, component_count });
+                return error.InvalidGltf;
             }
+        }
 
-            if (accessor.sparse) |_| {
-                // TODO
+        if (accessor.min) |min| {
+            if (min.len != component_count) {
+                diagnostics.* = try allocator.print("accessors[{d}].min != type's component count ({d})", .{ i, component_count });
+                return error.InvalidGltf;
             }
+        }
+
+        if (accessor.sparse) |_| {
+            // TODO
         }
     }
 
-    if (self.animations) |animations| {
-        for (animations, 0..) |animation, i| {
-            for (animation.channels, 0..) |channel, j| {
-                if (!validIndex(channel.sampler, animation.samplers)) {
-                    diagnostics.* = try allocator.print("animations[{d}].channels[{d}].sampler refers to a sampler ({d}) that doesn't exist", .{ i, j, channel.sampler });
-                    return error.InvalidGltf;
-                }
-
-                if (channel.target.node) |node| {
-                    if (!validIndex(node, self.nodes)) {
-                        diagnostics.* = try allocator.print("animations[{d}].channels[{d}].target.node refers to a node ({d}) that doesn't exist", .{ i, j, node });
-                        return error.InvalidGltf;
-                    }
-                }
+    for (self.animations, 0..) |animation, i| {
+        for (animation.channels, 0..) |channel, j| {
+            if (!validIndex(channel.sampler, animation.samplers)) {
+                diagnostics.* = try allocator.print("animations[{d}].channels[{d}].sampler refers to a sampler ({d}) that doesn't exist", .{ i, j, channel.sampler });
+                return error.InvalidGltf;
             }
 
-            for (animation.samplers, 0..) |sampler, j| {
-                if (!validIndex(sampler.input, self.accessors)) {
-                    diagnostics.* = try allocator.print("animations[{d}].samplers[{d}].input refers to an accessor ({d}) that doesn't exist", .{ i, j, sampler.input });
-                    return error.InvalidGltf;
-                }
-
-                if (!validIndex(sampler.output, self.accessors)) {
-                    diagnostics.* = try allocator.print("animations[{d}].samplers[{d}].output refers to an accessor ({d}) that doesn't exist", .{ i, j, sampler.output });
+            if (channel.target.node) |node| {
+                if (!validIndex(node, self.nodes)) {
+                    diagnostics.* = try allocator.print("animations[{d}].channels[{d}].target.node refers to a node ({d}) that doesn't exist", .{ i, j, node });
                     return error.InvalidGltf;
                 }
             }
         }
-    }
 
-    if (self.buffers) |buffers| {
-        for (buffers, 0..) |buffer, i| {
-            if (buffer.byteLength < 1) {
-                diagnostics.* = try allocator.print("buffers[{d}].byteLength < 1", .{i});
+        for (animation.samplers, 0..) |sampler, j| {
+            if (!validIndex(sampler.input, self.accessors)) {
+                diagnostics.* = try allocator.print("animations[{d}].samplers[{d}].input refers to an accessor ({d}) that doesn't exist", .{ i, j, sampler.input });
+                return error.InvalidGltf;
+            }
+
+            if (!validIndex(sampler.output, self.accessors)) {
+                diagnostics.* = try allocator.print("animations[{d}].samplers[{d}].output refers to an accessor ({d}) that doesn't exist", .{ i, j, sampler.output });
                 return error.InvalidGltf;
             }
         }
     }
 
-    if (self.bufferViews) |bufferViews| {
-        for (bufferViews, 0..) |bufferView, i| {
-            if (!validIndex(bufferView.buffer, self.buffers)) {
-                diagnostics.* = try allocator.print("bufferViews[{d}].buffer refers to a buffer ({d}) that doesn't exist", .{ i, bufferView.buffer });
+    for (self.buffers, 0..) |buffer, i| {
+        if (buffer.byteLength < 1) {
+            diagnostics.* = try allocator.print("buffers[{d}].byteLength < 1", .{i});
+            return error.InvalidGltf;
+        }
+    }
+
+    for (self.bufferViews, 0..) |bufferView, i| {
+        if (!validIndex(bufferView.buffer, self.buffers)) {
+            diagnostics.* = try allocator.print("bufferViews[{d}].buffer refers to a buffer ({d}) that doesn't exist", .{ i, bufferView.buffer });
+            return error.InvalidGltf;
+        }
+
+        if (bufferView.byteLength < 1) {
+            diagnostics.* = try allocator.print("bufferViews[{d}].byteLength < 1", .{i});
+            return error.InvalidGltf;
+        }
+
+        if (@as(u64, bufferView.byteOffset) + bufferView.byteLength > self.buffers[bufferView.buffer].byteLength) {
+            diagnostics.* = try allocator.print("bufferViews[{d}] exceeds its buffer's byteLength", .{i});
+            return error.InvalidGltf;
+        }
+
+        if (bufferView.byteStride) |byteStride| {
+            if (byteStride % 4 != 0) {
+                diagnostics.* = try allocator.print("bufferViews[{d}].byteStride is not a multiple of 4", .{i});
                 return error.InvalidGltf;
             }
 
-            if (bufferView.byteLength < 1) {
-                diagnostics.* = try allocator.print("bufferViews[{d}].byteLength < 1", .{i});
+            if (byteStride < 4) {
+                diagnostics.* = try allocator.print("bufferViews[{d}].byteStride < 4", .{i});
                 return error.InvalidGltf;
             }
 
-            if (@as(u64, bufferView.byteOffset) + bufferView.byteLength > self.buffers.?[bufferView.buffer].byteLength) {
-                diagnostics.* = try allocator.print("bufferViews[{d}] exceeds its buffer's byteLength", .{i});
+            if (byteStride > 252) {
+                diagnostics.* = try allocator.print("bufferViews[{d}].byteStride > 252", .{i});
                 return error.InvalidGltf;
-            }
-
-            if (bufferView.byteStride) |byteStride| {
-                if (byteStride % 4 != 0) {
-                    diagnostics.* = try allocator.print("bufferViews[{d}].byteStride is not a multiple of 4", .{i});
-                    return error.InvalidGltf;
-                }
-
-                if (byteStride < 4) {
-                    diagnostics.* = try allocator.print("bufferViews[{d}].byteStride < 4", .{i});
-                    return error.InvalidGltf;
-                }
-
-                if (byteStride > 252) {
-                    diagnostics.* = try allocator.print("bufferViews[{d}].byteStride > 252", .{i});
-                    return error.InvalidGltf;
-                }
             }
         }
     }
 
-    if (self.cameras) |cameras| {
-        for (cameras, 0..) |camera, i| {
-            switch (camera.type) {
-                .orthographic => {
-                    if (camera.orthographic == null) {
-                        diagnostics.* = try allocator.print("cameras[{d}].orthographic == null but cameras[{d}].type is \"orthographic\"", .{ i, i });
+    for (self.cameras, 0..) |camera, i| {
+        switch (camera.type) {
+            .orthographic => {
+                if (camera.orthographic == null) {
+                    diagnostics.* = try allocator.print("cameras[{d}].orthographic == null but cameras[{d}].type is \"orthographic\"", .{ i, i });
+                    return error.InvalidGltf;
+                }
+
+                if (camera.perspective != null) {
+                    diagnostics.* = try allocator.print("cameras[{d}].perspective != null but cameras[{d}].type is \"orthographic\"", .{ i, i });
+                    return error.InvalidGltf;
+                }
+
+                if (camera.orthographic.?.zfar <= 0) {
+                    diagnostics.* = try allocator.print("cameras[{d}].orthographic.zfar <= 0", .{i});
+                    return error.InvalidGltf;
+                }
+
+                if (camera.orthographic.?.znear < 0) {
+                    diagnostics.* = try allocator.print("cameras[{d}].orthographic.znear < 0", .{i});
+                    return error.InvalidGltf;
+                }
+            },
+            .perspective => {
+                if (camera.perspective == null) {
+                    diagnostics.* = try allocator.print("cameras[{d}].perspective == null but cameras[{d}].type is \"perspective\"", .{ i, i });
+                    return error.InvalidGltf;
+                }
+
+                if (camera.orthographic != null) {
+                    diagnostics.* = try allocator.print("cameras[{d}].orthographic != null but cameras[{d}].type is \"perspective\"", .{ i, i });
+                    return error.InvalidGltf;
+                }
+
+                if (camera.perspective.?.aspectRatio) |aspectRatio| {
+                    if (aspectRatio <= 0) {
+                        diagnostics.* = try allocator.print("cameras[{d}].orthographic.aspectRatio <= 0", .{i});
                         return error.InvalidGltf;
                     }
+                }
 
-                    if (camera.perspective != null) {
-                        diagnostics.* = try allocator.print("cameras[{d}].perspective != null but cameras[{d}].type is \"orthographic\"", .{ i, i });
-                        return error.InvalidGltf;
-                    }
+                if (camera.perspective.?.yfov <= 0) {
+                    diagnostics.* = try allocator.print("cameras[{d}].orthographic.yfov <= 0", .{i});
+                    return error.InvalidGltf;
+                }
 
-                    if (camera.orthographic.?.zfar <= 0) {
+                if (camera.perspective.?.zfar) |zfar| {
+                    if (zfar <= 0) {
                         diagnostics.* = try allocator.print("cameras[{d}].orthographic.zfar <= 0", .{i});
                         return error.InvalidGltf;
                     }
+                }
 
-                    if (camera.orthographic.?.znear < 0) {
-                        diagnostics.* = try allocator.print("cameras[{d}].orthographic.znear < 0", .{i});
-                        return error.InvalidGltf;
-                    }
-                },
-                .perspective => {
-                    if (camera.perspective == null) {
-                        diagnostics.* = try allocator.print("cameras[{d}].perspective == null but cameras[{d}].type is \"perspective\"", .{ i, i });
-                        return error.InvalidGltf;
-                    }
-
-                    if (camera.orthographic != null) {
-                        diagnostics.* = try allocator.print("cameras[{d}].orthographic != null but cameras[{d}].type is \"perspective\"", .{ i, i });
-                        return error.InvalidGltf;
-                    }
-
-                    if (camera.perspective.?.aspectRatio) |aspectRatio| {
-                        if (aspectRatio <= 0) {
-                            diagnostics.* = try allocator.print("cameras[{d}].orthographic.aspectRatio <= 0", .{i});
-                            return error.InvalidGltf;
-                        }
-                    }
-
-                    if (camera.perspective.?.yfov <= 0) {
-                        diagnostics.* = try allocator.print("cameras[{d}].orthographic.yfov <= 0", .{i});
-                        return error.InvalidGltf;
-                    }
-
-                    if (camera.perspective.?.zfar) |zfar| {
-                        if (zfar <= 0) {
-                            diagnostics.* = try allocator.print("cameras[{d}].orthographic.zfar <= 0", .{i});
-                            return error.InvalidGltf;
-                        }
-                    }
-
-                    if (camera.perspective.?.znear <= 0) {
-                        diagnostics.* = try allocator.print("cameras[{d}].orthographic.znear <= 0", .{i});
-                        return error.InvalidGltf;
-                    }
-                },
-            }
+                if (camera.perspective.?.znear <= 0) {
+                    diagnostics.* = try allocator.print("cameras[{d}].orthographic.znear <= 0", .{i});
+                    return error.InvalidGltf;
+                }
+            },
         }
     }
 
-    if (self.images) |images| {
-        for (images, 0..) |image, i| {
-            if (image.bufferView) |bufferView| {
-                if (!validIndex(bufferView, self.bufferViews)) {
-                    diagnostics.* = try allocator.print("images[{d}].bufferViews refers to a bufferView ({d}) that doesn't exist", .{ i, bufferView });
-                    return error.InvalidGltf;
-                }
-            }
-
-            if (image.bufferView != null and image.uri != null) {
-                diagnostics.* = try allocator.print("images[{d}].uri != null and image[{d}].bufferView != null", .{ i, i });
-                return error.InvalidGltf;
-            }
-
-            if (image.bufferView == null and image.uri == null) {
-                diagnostics.* = try allocator.print("images[{d}].uri == null and image[{d}].bufferView == null", .{ i, i });
-                return error.InvalidGltf;
-            }
-
-            if (image.bufferView != null and image.mimeType == null) {
-                diagnostics.* = try allocator.print("images[{d}].bufferView != null but images[{d}].mimeType == null", .{ i, i });
+    for (self.images, 0..) |image, i| {
+        if (image.bufferView) |bufferView| {
+            if (!validIndex(bufferView, self.bufferViews)) {
+                diagnostics.* = try allocator.print("images[{d}].bufferViews refers to a bufferView ({d}) that doesn't exist", .{ i, bufferView });
                 return error.InvalidGltf;
             }
         }
+
+        if (image.bufferView != null and image.uri != null) {
+            diagnostics.* = try allocator.print("images[{d}].uri != null and image[{d}].bufferView != null", .{ i, i });
+            return error.InvalidGltf;
+        }
+
+        if (image.bufferView == null and image.uri == null) {
+            diagnostics.* = try allocator.print("images[{d}].uri == null and image[{d}].bufferView == null", .{ i, i });
+            return error.InvalidGltf;
+        }
+
+        if (image.bufferView != null and image.mimeType == null) {
+            diagnostics.* = try allocator.print("images[{d}].bufferView != null but images[{d}].mimeType == null", .{ i, i });
+            return error.InvalidGltf;
+        }
     }
 
-    if (self.materials) |materials| {
-        for (materials, 0..) |material, i| {
-            if (material.pbrMetallicRoughness) |metallic| {
-                if (metallic.baseColorTexture) |texture| {
-                    if (!validIndex(texture.index, self.textures)) {
-                        diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.baseColorTexture.index refers to a texture ({d}) that doesn't exist", .{ i, texture.index });
-                        return error.InvalidGltf;
-                    }
-                }
-
-                if (metallic.metallicRoughnessTexture) |texture| {
-                    if (!validIndex(texture.index, self.textures)) {
-                        diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.metallicRoughnessTexture.index refers to a texture ({d}) that doesn't exist", .{ i, texture.index });
-                        return error.InvalidGltf;
-                    }
-                }
-
-                for (metallic.baseColorFactor, 0..) |factor, j| {
-                    if (factor < 0) {
-                        diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.baseColorFactor[{d}] < 0", .{ i, j });
-                        return error.InvalidGltf;
-                    }
-
-                    if (factor > 1) {
-                        diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.baseColorFactor[{d}] > 1", .{ i, j });
-                        return error.InvalidGltf;
-                    }
-                }
-
-                if (metallic.metallicFactor < 0) {
-                    diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.metallicFactor < 0", .{i});
-                    return error.InvalidGltf;
-                }
-
-                if (metallic.metallicFactor > 1) {
-                    diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.metallicFactor > 1", .{i});
-                    return error.InvalidGltf;
-                }
-
-                if (metallic.roughnessFactor < 0) {
-                    diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.roughnessFactor < 0", .{i});
-                    return error.InvalidGltf;
-                }
-
-                if (metallic.roughnessFactor > 1) {
-                    diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.roughnessFactor > 1", .{i});
+    for (self.materials, 0..) |material, i| {
+        if (material.pbrMetallicRoughness) |metallic| {
+            if (metallic.baseColorTexture) |texture| {
+                if (!validIndex(texture.index, self.textures)) {
+                    diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.baseColorTexture.index refers to a texture ({d}) that doesn't exist", .{ i, texture.index });
                     return error.InvalidGltf;
                 }
             }
 
-            if (material.normalTexture) |normal| {
-                if (!validIndex(normal.index, self.textures)) {
-                    diagnostics.* = try allocator.print("materials[{d}].normalTexture.index refers to a texture ({d}) that doesn't exist", .{ i, normal.index });
-                    return error.InvalidGltf;
-                }
-
-                // TODO: verify normal.texCoord value is present in a mesh.primitives.attributes (eg. TEXCOORD_0 for 0)
-            }
-
-            if (material.occlusionTexture) |occlusion| {
-                if (!validIndex(occlusion.index, self.textures)) {
-                    diagnostics.* = try allocator.print("materials[{d}].occlusionTexture.index refers to a texture ({d}) that doesn't exist", .{ i, occlusion.index });
-                    return error.InvalidGltf;
-                }
-
-                // TODO: verify occlusion.texCoord value is present in a mesh.primitives.attributes (eg. TEXCOORD_0 for 0)
-
-                if (occlusion.strength < 0) {
-                    diagnostics.* = try allocator.print("materials[{d}].occlusionTextureInfo.strength < 0", .{i});
-                    return error.InvalidGltf;
-                }
-
-                if (occlusion.strength > 1) {
-                    diagnostics.* = try allocator.print("materials[{d}].occlusionTextureInfo.strength > 1", .{i});
+            if (metallic.metallicRoughnessTexture) |texture| {
+                if (!validIndex(texture.index, self.textures)) {
+                    diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.metallicRoughnessTexture.index refers to a texture ({d}) that doesn't exist", .{ i, texture.index });
                     return error.InvalidGltf;
                 }
             }
 
-            if (material.emissiveTexture) |emissive| {
-                if (!validIndex(emissive.index, self.textures)) {
-                    diagnostics.* = try allocator.print("materials[{d}].emissiveTexture.index refers to a texture ({d}) that doesn't exist", .{ i, emissive.index });
-                    return error.InvalidGltf;
-                }
-
-                // TODO: verify emissive.texCoord value is present in a mesh.primitives.attributes (eg. TEXCOORD_0 for 0)
-            }
-
-            for (material.emissiveFactor, 0..) |factor, j| {
+            for (metallic.baseColorFactor, 0..) |factor, j| {
                 if (factor < 0) {
-                    diagnostics.* = try allocator.print("materials[{d}].emissiveFactor[{d}] < 0", .{ i, j });
+                    diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.baseColorFactor[{d}] < 0", .{ i, j });
                     return error.InvalidGltf;
                 }
 
                 if (factor > 1) {
-                    diagnostics.* = try allocator.print("materials[{d}].emissiveFactor[{d}] > 1", .{ i, j });
+                    diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.baseColorFactor[{d}] > 1", .{ i, j });
                     return error.InvalidGltf;
                 }
             }
-        }
-    }
 
-    if (self.meshes) |meshes| {
-        for (meshes, 0..) |mesh, i| {
-            if (mesh.primitives.len == 0) {
-                diagnostics.* = try allocator.print("meshes[{d}].primitives.len == 0", .{i});
+            if (metallic.metallicFactor < 0) {
+                diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.metallicFactor < 0", .{i});
                 return error.InvalidGltf;
             }
 
-            var target_count: ?usize = null;
-            for (mesh.primitives, 0..) |primitive, j| {
-                if (primitive.attributes.map.count() == 0) {
-                    diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.count == 0", .{ i, j });
-                    return error.InvalidGltf;
-                }
-
-                var vertex_count: ?Integer = null;
-                for (primitive.attributes.map.keys(), primitive.attributes.map.values()) |semantic, index| {
-                    const indexed = indexedAttribute(semantic) catch {
-                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} has an invalid semantic index", .{ i, j, semantic });
-                        return error.InvalidGltf;
-                    };
-
-                    if (indexed) |attribute| {
-                        var name_buffer: [32]u8 = undefined;
-                        if (attribute.index > 0) {
-                            const previous = try std.fmt.bufPrint(&name_buffer, "{s}{d}", .{ attribute.prefix, attribute.index - 1 });
-                            if (!primitive.attributes.map.contains(previous)) {
-                                diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} is defined but attributes.{s} is not", .{ i, j, semantic, previous });
-                                return error.InvalidGltf;
-                            }
-                        }
-
-                        const partner_prefix: ?[]const u8 = if (std.mem.eql(u8, attribute.prefix, "JOINTS_")) "WEIGHTS_" else if (std.mem.eql(u8, attribute.prefix, "WEIGHTS_")) "JOINTS_" else null;
-                        if (partner_prefix) |prefix| {
-                            const partner = try std.fmt.bufPrint(&name_buffer, "{s}{d}", .{ prefix, attribute.index });
-                            if (!primitive.attributes.map.contains(partner)) {
-                                diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} is defined but attributes.{s} is not", .{ i, j, semantic, partner });
-                                return error.InvalidGltf;
-                            }
-                        }
-                    }
-
-                    if (!validIndex(index, self.accessors)) {
-                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} refers to an accessor ({d}) that doesn't exist", .{ i, j, semantic, index });
-                        return error.InvalidGltf;
-                    }
-
-                    const accessor = &self.accessors.?[index];
-                    if (!validAttributeLayout(semantic, accessor, false)) {
-                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} refers to an accessor ({d}) with an invalid type or componentType", .{ i, j, semantic, index });
-                        return error.InvalidGltf;
-                    }
-
-                    if (accessor.bufferView) |view_index| {
-                        if (accessor.byteOffset % 4 != 0) {
-                            diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} accessor's byteOffset % 4 != 0", .{ i, j, semantic });
-                            return error.InvalidGltf;
-                        }
-
-                        if (accessor.componentType.size() % 4 != 0 and self.bufferViews.?[view_index].byteStride == null) {
-                            diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} accessor's componentType size % 4 != 0 but bufferView.byteStride == null", .{ i, j, semantic });
-                            return error.InvalidGltf;
-                        }
-                    }
-
-                    if (vertex_count) |count| {
-                        if (accessor.count != count) {
-                            diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} accessor's count != other attribute accessors' count ({d})", .{ i, j, semantic, count });
-                            return error.InvalidGltf;
-                        }
-                    } else {
-                        vertex_count = accessor.count;
-                    }
-
-                    if (std.mem.eql(u8, semantic, "POSITION") and (accessor.min == null or accessor.max == null)) {
-                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.POSITION accessor's min or max == null", .{ i, j });
-                        return error.InvalidGltf;
-                    }
-                }
-
-                if (primitive.targets) |targets| {
-                    if (targets.len == 0) {
-                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets.len == 0", .{ i, j });
-                        return error.InvalidGltf;
-                    }
-
-                    if (target_count) |count| {
-                        if (targets.len != count) {
-                            diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets.len != other primitives' targets.len ({d})", .{ i, j, count });
-                            return error.InvalidGltf;
-                        }
-                    } else {
-                        target_count = targets.len;
-                    }
-
-                    for (targets, 0..) |target, k| {
-                        for (target.map.keys(), target.map.values()) |semantic, index| {
-                            if (!validIndex(index, self.accessors)) {
-                                diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} refers to an accessor ({d}) that doesn't exist", .{ i, j, k, semantic, index });
-                                return error.InvalidGltf;
-                            }
-
-                            if (!primitive.attributes.map.contains(semantic)) {
-                                diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} is not present in primitives[{d}].attributes", .{ i, j, k, semantic, j });
-                                return error.InvalidGltf;
-                            }
-
-                            const accessor = &self.accessors.?[index];
-                            if (!validAttributeLayout(semantic, accessor, true)) {
-                                diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} refers to an accessor ({d}) with an invalid type or componentType", .{ i, j, k, semantic, index });
-                                return error.InvalidGltf;
-                            }
-
-                            if (accessor.bufferView) |view_index| {
-                                if (accessor.byteOffset % 4 != 0) {
-                                    diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} accessor's byteOffset % 4 != 0", .{ i, j, k, semantic });
-                                    return error.InvalidGltf;
-                                }
-
-                                if (accessor.componentType.size() % 4 != 0 and self.bufferViews.?[view_index].byteStride == null) {
-                                    diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} accessor's componentType size % 4 != 0 but bufferView.byteStride == null", .{ i, j, k, semantic });
-                                    return error.InvalidGltf;
-                                }
-                            }
-
-                            if (accessor.count != vertex_count.?) {
-                                diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} accessor's count != attribute accessors' count ({d})", .{ i, j, k, semantic, vertex_count.? });
-                                return error.InvalidGltf;
-                            }
-
-                            if (std.mem.eql(u8, semantic, "POSITION") and (accessor.min == null or accessor.max == null)) {
-                                diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].POSITION accessor's min or max == null", .{ i, j, k });
-                                return error.InvalidGltf;
-                            }
-                        }
-                    }
-                }
-
-                if (mesh.weights) |weights| {
-                    if (primitive.targets) |targets| {
-                        if (weights.len != targets.len) {
-                            diagnostics.* = try allocator.print("meshes[{d}].weights.len != primitives[{d}].targets.len", .{ i, j });
-                            return error.InvalidGltf;
-                        }
-                    }
-                }
-
-                if (primitive.indices) |indices| {
-                    if (!validIndex(indices, self.accessors)) {
-                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].indices refers to an accessor ({d}) that doesn't exist", .{ i, j, indices });
-                        return error.InvalidGltf;
-                    }
-
-                    const accessor = &self.accessors.?[indices];
-                    if (accessor.normalized) {
-                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].indices refers to an accessor ({d}) which's normalized is true", .{ i, j, indices });
-                        return error.InvalidGltf;
-                    }
-
-                    if (accessor.componentType != .unsigned_byte and accessor.componentType != .unsigned_short and accessor.componentType != .unsigned_int) {
-                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].indices refers to an accessor ({d}) which's componentType is not an unsigned integer", .{ i, j, indices });
-                        return error.InvalidGltf;
-                    }
-
-                    if (accessor.type != .SCALAR) {
-                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].indices refers to an accessor ({d}) which's type is not SCALAR", .{ i, j, indices });
-                        return error.InvalidGltf;
-                    }
-                }
-
-                if (primitive.material) |material| {
-                    if (!validIndex(material, self.materials)) {
-                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].material refers to a material ({d}) that doesn't exist", .{ i, j, material });
-                        return error.InvalidGltf;
-                    }
-                }
+            if (metallic.metallicFactor > 1) {
+                diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.metallicFactor > 1", .{i});
+                return error.InvalidGltf;
             }
-            if (mesh.weights) |weights| {
-                if (target_count == null) {
-                    diagnostics.* = try allocator.print("meshes[{d}].weights is defined but no primitives have targets", .{i});
-                    return error.InvalidGltf;
-                }
 
-                if (weights.len == 0) {
-                    diagnostics.* = try allocator.print("meshes[{d}].weights.len == 0", .{i});
-                    return error.InvalidGltf;
-                }
+            if (metallic.roughnessFactor < 0) {
+                diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.roughnessFactor < 0", .{i});
+                return error.InvalidGltf;
+            }
+
+            if (metallic.roughnessFactor > 1) {
+                diagnostics.* = try allocator.print("materials[{d}].pbrMetallicRoughness.roughnessFactor > 1", .{i});
+                return error.InvalidGltf;
+            }
+        }
+
+        if (material.normalTexture) |normal| {
+            if (!validIndex(normal.index, self.textures)) {
+                diagnostics.* = try allocator.print("materials[{d}].normalTexture.index refers to a texture ({d}) that doesn't exist", .{ i, normal.index });
+                return error.InvalidGltf;
+            }
+
+            // TODO: verify normal.texCoord value is present in a mesh.primitives.attributes (eg. TEXCOORD_0 for 0)
+        }
+
+        if (material.occlusionTexture) |occlusion| {
+            if (!validIndex(occlusion.index, self.textures)) {
+                diagnostics.* = try allocator.print("materials[{d}].occlusionTexture.index refers to a texture ({d}) that doesn't exist", .{ i, occlusion.index });
+                return error.InvalidGltf;
+            }
+
+            // TODO: verify occlusion.texCoord value is present in a mesh.primitives.attributes (eg. TEXCOORD_0 for 0)
+
+            if (occlusion.strength < 0) {
+                diagnostics.* = try allocator.print("materials[{d}].occlusionTextureInfo.strength < 0", .{i});
+                return error.InvalidGltf;
+            }
+
+            if (occlusion.strength > 1) {
+                diagnostics.* = try allocator.print("materials[{d}].occlusionTextureInfo.strength > 1", .{i});
+                return error.InvalidGltf;
+            }
+        }
+
+        if (material.emissiveTexture) |emissive| {
+            if (!validIndex(emissive.index, self.textures)) {
+                diagnostics.* = try allocator.print("materials[{d}].emissiveTexture.index refers to a texture ({d}) that doesn't exist", .{ i, emissive.index });
+                return error.InvalidGltf;
+            }
+
+            // TODO: verify emissive.texCoord value is present in a mesh.primitives.attributes (eg. TEXCOORD_0 for 0)
+        }
+
+        for (material.emissiveFactor, 0..) |factor, j| {
+            if (factor < 0) {
+                diagnostics.* = try allocator.print("materials[{d}].emissiveFactor[{d}] < 0", .{ i, j });
+                return error.InvalidGltf;
+            }
+
+            if (factor > 1) {
+                diagnostics.* = try allocator.print("materials[{d}].emissiveFactor[{d}] > 1", .{ i, j });
+                return error.InvalidGltf;
             }
         }
     }
 
-    if (self.nodes) |nodes| {
-        for (nodes, 0..) |node, i| {
-            if (node.camera) |camera| {
-                if (!validIndex(camera, self.cameras)) {
-                    diagnostics.* = try allocator.print("nodes[{d}].camera refers to a camera ({d}) that doesn't exist", .{ i, camera });
-                    return error.InvalidGltf;
-                }
+    for (self.meshes, 0..) |mesh, i| {
+        if (mesh.primitives.len == 0) {
+            diagnostics.* = try allocator.print("meshes[{d}].primitives.len == 0", .{i});
+            return error.InvalidGltf;
+        }
+
+        var target_count: ?usize = null;
+        for (mesh.primitives, 0..) |primitive, j| {
+            if (primitive.attributes.map.count() == 0) {
+                diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.count == 0", .{ i, j });
+                return error.InvalidGltf;
             }
 
-            if (node.children) |children| {
-                var uniques: std.AutoHashMap(Integer, void) = .init(allocator);
-                defer uniques.deinit();
-                for (children, 0..) |child, j| {
-                    if (!validIndex(child, self.nodes)) {
-                        diagnostics.* = try allocator.print("nodes[{d}].children[{d}] refers to a node ({d}) that doesn't exist", .{ i, j, child });
+            var vertex_count: ?Integer = null;
+            for (primitive.attributes.map.keys(), primitive.attributes.map.values()) |semantic, index| {
+                const indexed = indexedAttribute(semantic) catch {
+                    diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} has an invalid semantic index", .{ i, j, semantic });
+                    return error.InvalidGltf;
+                };
+
+                if (indexed) |attribute| {
+                    var name_buffer: [32]u8 = undefined;
+                    if (attribute.index > 0) {
+                        const previous = try std.fmt.bufPrint(&name_buffer, "{s}{d}", .{ attribute.prefix, attribute.index - 1 });
+                        if (!primitive.attributes.map.contains(previous)) {
+                            diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} is defined but attributes.{s} is not", .{ i, j, semantic, previous });
+                            return error.InvalidGltf;
+                        }
+                    }
+
+                    const partner_prefix: ?[]const u8 = if (std.mem.eql(u8, attribute.prefix, "JOINTS_")) "WEIGHTS_" else if (std.mem.eql(u8, attribute.prefix, "WEIGHTS_")) "JOINTS_" else null;
+                    if (partner_prefix) |prefix| {
+                        const partner = try std.fmt.bufPrint(&name_buffer, "{s}{d}", .{ prefix, attribute.index });
+                        if (!primitive.attributes.map.contains(partner)) {
+                            diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} is defined but attributes.{s} is not", .{ i, j, semantic, partner });
+                            return error.InvalidGltf;
+                        }
+                    }
+                }
+
+                if (!validIndex(index, self.accessors)) {
+                    diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} refers to an accessor ({d}) that doesn't exist", .{ i, j, semantic, index });
+                    return error.InvalidGltf;
+                }
+
+                const accessor = &self.accessors[index];
+                if (!validAttributeLayout(semantic, accessor, false)) {
+                    diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} refers to an accessor ({d}) with an invalid type or componentType", .{ i, j, semantic, index });
+                    return error.InvalidGltf;
+                }
+
+                if (accessor.bufferView) |view_index| {
+                    if (accessor.byteOffset % 4 != 0) {
+                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} accessor's byteOffset % 4 != 0", .{ i, j, semantic });
                         return error.InvalidGltf;
                     }
 
-                    const entry = try uniques.getOrPut(child);
-                    if (entry.found_existing) {
-                        diagnostics.* = try allocator.print("nodes[{d}].children[{d}] is not unique ({d})", .{ i, j, child });
+                    if (accessor.componentType.size() % 4 != 0 and self.bufferViews[view_index].byteStride == null) {
+                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} accessor's componentType size % 4 != 0 but bufferView.byteStride == null", .{ i, j, semantic });
+                        return error.InvalidGltf;
+                    }
+                }
+
+                if (vertex_count) |count| {
+                    if (accessor.count != count) {
+                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} accessor's count != other attribute accessors' count ({d})", .{ i, j, semantic, count });
+                        return error.InvalidGltf;
+                    }
+                } else {
+                    vertex_count = accessor.count;
+                }
+
+                if (std.mem.eql(u8, semantic, "POSITION") and (accessor.min == null or accessor.max == null)) {
+                    diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.POSITION accessor's min or max == null", .{ i, j });
+                    return error.InvalidGltf;
+                }
+            }
+
+            if (primitive.targets) |targets| {
+                if (targets.len == 0) {
+                    diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets.len == 0", .{ i, j });
+                    return error.InvalidGltf;
+                }
+
+                if (target_count) |count| {
+                    if (targets.len != count) {
+                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets.len != other primitives' targets.len ({d})", .{ i, j, count });
+                        return error.InvalidGltf;
+                    }
+                } else {
+                    target_count = targets.len;
+                }
+
+                for (targets, 0..) |target, k| {
+                    for (target.map.keys(), target.map.values()) |semantic, index| {
+                        if (!validIndex(index, self.accessors)) {
+                            diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} refers to an accessor ({d}) that doesn't exist", .{ i, j, k, semantic, index });
+                            return error.InvalidGltf;
+                        }
+
+                        if (!primitive.attributes.map.contains(semantic)) {
+                            diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} is not present in primitives[{d}].attributes", .{ i, j, k, semantic, j });
+                            return error.InvalidGltf;
+                        }
+
+                        const accessor = &self.accessors[index];
+                        if (!validAttributeLayout(semantic, accessor, true)) {
+                            diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} refers to an accessor ({d}) with an invalid type or componentType", .{ i, j, k, semantic, index });
+                            return error.InvalidGltf;
+                        }
+
+                        if (accessor.bufferView) |view_index| {
+                            if (accessor.byteOffset % 4 != 0) {
+                                diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} accessor's byteOffset % 4 != 0", .{ i, j, k, semantic });
+                                return error.InvalidGltf;
+                            }
+
+                            if (accessor.componentType.size() % 4 != 0 and self.bufferViews[view_index].byteStride == null) {
+                                diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} accessor's componentType size % 4 != 0 but bufferView.byteStride == null", .{ i, j, k, semantic });
+                                return error.InvalidGltf;
+                            }
+                        }
+
+                        if (accessor.count != vertex_count.?) {
+                            diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} accessor's count != attribute accessors' count ({d})", .{ i, j, k, semantic, vertex_count.? });
+                            return error.InvalidGltf;
+                        }
+
+                        if (std.mem.eql(u8, semantic, "POSITION") and (accessor.min == null or accessor.max == null)) {
+                            diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].POSITION accessor's min or max == null", .{ i, j, k });
+                            return error.InvalidGltf;
+                        }
+                    }
+                }
+            }
+
+            if (mesh.weights) |weights| {
+                if (primitive.targets) |targets| {
+                    if (weights.len != targets.len) {
+                        diagnostics.* = try allocator.print("meshes[{d}].weights.len != primitives[{d}].targets.len", .{ i, j });
                         return error.InvalidGltf;
                     }
                 }
             }
 
-            if (node.skin) |skin| {
-                if (!validIndex(skin, self.skins)) {
-                    diagnostics.* = try allocator.print("nodes[{d}].skin refers to a skin ({d}) that doesn't exist", .{ i, skin });
+            if (primitive.indices) |indices| {
+                if (!validIndex(indices, self.accessors)) {
+                    diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].indices refers to an accessor ({d}) that doesn't exist", .{ i, j, indices });
                     return error.InvalidGltf;
                 }
 
-                if (node.mesh == null) {
-                    diagnostics.* = try allocator.print("nodes[{d}].skin is defined but not nodes[{d}].mesh", .{ i, i });
+                const accessor = &self.accessors[indices];
+                if (accessor.normalized) {
+                    diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].indices refers to an accessor ({d}) which's normalized is true", .{ i, j, indices });
                     return error.InvalidGltf;
                 }
 
-                // TODO: all skin joints must be in the same scene
-            }
-
-            if (node.mesh) |mesh| {
-                if (!validIndex(mesh, self.meshes)) {
-                    diagnostics.* = try allocator.print("nodes[{d}].mesh refers to a mesh ({d}) that doesn't exist", .{ i, mesh });
-                    return error.InvalidGltf;
-                }
-            }
-
-            for (node.rotation, 0..) |value, j| {
-                if (value < -1) {
-                    diagnostics.* = try allocator.print("nodes[{d}].rotation[{d}] < -1", .{ i, j });
+                if (accessor.componentType != .unsigned_byte and accessor.componentType != .unsigned_short and accessor.componentType != .unsigned_int) {
+                    diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].indices refers to an accessor ({d}) which's componentType is not an unsigned integer", .{ i, j, indices });
                     return error.InvalidGltf;
                 }
 
-                if (value > 1) {
-                    diagnostics.* = try allocator.print("nodes[{d}].rotation[{d}] > 1", .{ i, j });
+                if (accessor.type != .SCALAR) {
+                    diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].indices refers to an accessor ({d}) which's type is not SCALAR", .{ i, j, indices });
                     return error.InvalidGltf;
                 }
             }
 
-            if (node.weights) |weights| {
-                if (node.mesh == null) {
-                    diagnostics.* = try allocator.print("nodes[{d}].weights is defined but not nodes[{d}].mesh", .{ i, i });
+            if (primitive.material) |material| {
+                if (!validIndex(material, self.materials)) {
+                    diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].material refers to a material ({d}) that doesn't exist", .{ i, j, material });
                     return error.InvalidGltf;
                 }
-
-                _ = weights;
-                // TODO: must match morph targets count of mesh
             }
+        }
+
+        if (mesh.weights) |weights| {
+            if (target_count == null) {
+                diagnostics.* = try allocator.print("meshes[{d}].weights is defined but no primitives have targets", .{i});
+                return error.InvalidGltf;
+            }
+
+            if (weights.len == 0) {
+                diagnostics.* = try allocator.print("meshes[{d}].weights.len == 0", .{i});
+                return error.InvalidGltf;
+            }
+        }
+    }
+
+    for (self.nodes, 0..) |node, i| {
+        if (node.camera) |camera| {
+            if (!validIndex(camera, self.cameras)) {
+                diagnostics.* = try allocator.print("nodes[{d}].camera refers to a camera ({d}) that doesn't exist", .{ i, camera });
+                return error.InvalidGltf;
+            }
+        }
+
+        var uniques: std.AutoHashMap(Integer, void) = .init(allocator);
+        defer uniques.deinit();
+        for (node.children, 0..) |child, j| {
+            if (!validIndex(child, self.nodes)) {
+                diagnostics.* = try allocator.print("nodes[{d}].children[{d}] refers to a node ({d}) that doesn't exist", .{ i, j, child });
+                return error.InvalidGltf;
+            }
+
+            const entry = try uniques.getOrPut(child);
+            if (entry.found_existing) {
+                diagnostics.* = try allocator.print("nodes[{d}].children[{d}] is not unique ({d})", .{ i, j, child });
+                return error.InvalidGltf;
+            }
+        }
+
+        if (node.skin) |skin| {
+            if (!validIndex(skin, self.skins)) {
+                diagnostics.* = try allocator.print("nodes[{d}].skin refers to a skin ({d}) that doesn't exist", .{ i, skin });
+                return error.InvalidGltf;
+            }
+
+            if (node.mesh == null) {
+                diagnostics.* = try allocator.print("nodes[{d}].skin is defined but not nodes[{d}].mesh", .{ i, i });
+                return error.InvalidGltf;
+            }
+
+            // TODO: all skin joints must be in the same scene
+        }
+
+        if (node.mesh) |mesh| {
+            if (!validIndex(mesh, self.meshes)) {
+                diagnostics.* = try allocator.print("nodes[{d}].mesh refers to a mesh ({d}) that doesn't exist", .{ i, mesh });
+                return error.InvalidGltf;
+            }
+        }
+
+        for (node.rotation, 0..) |value, j| {
+            if (value < -1) {
+                diagnostics.* = try allocator.print("nodes[{d}].rotation[{d}] < -1", .{ i, j });
+                return error.InvalidGltf;
+            }
+
+            if (value > 1) {
+                diagnostics.* = try allocator.print("nodes[{d}].rotation[{d}] > 1", .{ i, j });
+                return error.InvalidGltf;
+            }
+        }
+
+        if (node.weights) |weights| {
+            if (node.mesh == null) {
+                diagnostics.* = try allocator.print("nodes[{d}].weights is defined but not nodes[{d}].mesh", .{ i, i });
+                return error.InvalidGltf;
+            }
+
+            _ = weights;
+            // TODO: must match morph targets count of mesh
         }
     }
 
@@ -1163,97 +1139,89 @@ pub fn validate(self: *const Gltf, allocator: std.mem.Allocator, diagnostics: *?
         }
     }
 
-    if (self.scenes) |scenes| {
-        for (scenes, 0..) |scene, i| {
-            if (scene.nodes) |nodes| {
-                var uniques: std.AutoHashMap(Integer, void) = .init(allocator);
-                defer uniques.deinit();
-                for (nodes, 0..) |node, j| {
-                    if (!validIndex(node, self.nodes)) {
-                        diagnostics.* = try allocator.print("scenes[{d}].nodes[{d}] refers to a node ({d}) that doesn't exist", .{ i, j, node });
-                        return error.InvalidGltf;
-                    }
-
-                    const entry = try uniques.getOrPut(node);
-                    if (entry.found_existing) {
-                        diagnostics.* = try allocator.print("scenes[{d}].nodes[{d}] is not unique ({d})", .{ i, j, node });
-                        return error.InvalidGltf;
-                    }
-                }
-            }
-        }
-    }
-
-    if (self.skins) |skins| {
-        for (skins, 0..) |skin, i| {
-            if (skin.joints.len == 0) {
-                diagnostics.* = try allocator.print("skins[{d}].joints.len == 0", .{i});
+    for (self.scenes, 0..) |scene, i| {
+        var uniques: std.AutoHashMap(Integer, void) = .init(allocator);
+        defer uniques.deinit();
+        for (scene.nodes, 0..) |node, j| {
+            if (!validIndex(node, self.nodes)) {
+                diagnostics.* = try allocator.print("scenes[{d}].nodes[{d}] refers to a node ({d}) that doesn't exist", .{ i, j, node });
                 return error.InvalidGltf;
             }
 
-            if (skin.skeleton) |skeleton| {
-                if (!validIndex(skeleton, self.nodes)) {
-                    diagnostics.* = try allocator.print("skins[{d}].skeleton refers to a node ({d}) that doesn't exist", .{ i, skeleton });
-                    return error.InvalidGltf;
-                }
-            }
-
-            if (skin.inverseBindMatrices) |matrices| {
-                if (!validIndex(matrices, self.accessors)) {
-                    diagnostics.* = try allocator.print("skins[{d}].inverseBindMatrices refers to an accessor ({d}) that doesn't exist", .{ i, matrices });
-                    return error.InvalidGltf;
-                }
-
-                const accessor = &self.accessors.?[matrices];
-                if (accessor.componentType != .float) {
-                    diagnostics.* = try allocator.print("skins[{d}].inverseBindMatrices refers to an accessor ({d}) which's componentType is not float", .{ i, matrices });
-                    return error.InvalidGltf;
-                }
-
-                if (accessor.type != .MAT4) {
-                    diagnostics.* = try allocator.print("skins[{d}].inverseBindMatrices refers to an accessor ({d}) which's type is not MAT4", .{ i, matrices });
-                    return error.InvalidGltf;
-                }
-
-                if (accessor.count < skin.joints.len) {
-                    diagnostics.* = try allocator.print("skins[{d}].inverseBindMatrices refers to an accessor ({d}) which's count is < skin.joints.len", .{ i, matrices });
-                    return error.InvalidGltf;
-                }
-            }
-
-            var uniques: std.AutoHashMap(Integer, void) = .init(allocator);
-            defer uniques.deinit();
-            for (skin.joints, 0..) |joint, j| {
-                if (!validIndex(joint, self.nodes)) {
-                    diagnostics.* = try allocator.print("skins[{d}].joints[{d}] refers to a node ({d}) that doesn't exist", .{ i, j, joint });
-                    return error.InvalidGltf;
-                }
-
-                const entry = try uniques.getOrPut(joint);
-                if (entry.found_existing) {
-                    diagnostics.* = try allocator.print("skins[{d}].joints[{d}] is not unique ({d})", .{ i, j, joint });
-                    return error.InvalidGltf;
-                }
+            const entry = try uniques.getOrPut(node);
+            if (entry.found_existing) {
+                diagnostics.* = try allocator.print("scenes[{d}].nodes[{d}] is not unique ({d})", .{ i, j, node });
+                return error.InvalidGltf;
             }
         }
     }
 
-    if (self.textures) |textures| {
-        for (textures, 0..) |texture, i| {
-            if (texture.sampler) |sampler| {
-                if (!validIndex(sampler, self.samplers)) {
-                    if (!validIndex(sampler, self.samplers)) {
-                        diagnostics.* = try allocator.print("textures[{d}].sampler refers to a sampler ({d}) that doesn't exist", .{ i, sampler });
-                        return error.InvalidGltf;
-                    }
-                }
+    for (self.skins, 0..) |skin, i| {
+        if (skin.joints.len == 0) {
+            diagnostics.* = try allocator.print("skins[{d}].joints.len == 0", .{i});
+            return error.InvalidGltf;
+        }
+
+        if (skin.skeleton) |skeleton| {
+            if (!validIndex(skeleton, self.nodes)) {
+                diagnostics.* = try allocator.print("skins[{d}].skeleton refers to a node ({d}) that doesn't exist", .{ i, skeleton });
+                return error.InvalidGltf;
+            }
+        }
+
+        if (skin.inverseBindMatrices) |matrices| {
+            if (!validIndex(matrices, self.accessors)) {
+                diagnostics.* = try allocator.print("skins[{d}].inverseBindMatrices refers to an accessor ({d}) that doesn't exist", .{ i, matrices });
+                return error.InvalidGltf;
             }
 
-            if (texture.source) |source| {
-                if (!validIndex(source, self.images)) {
-                    diagnostics.* = try allocator.print("textures[{d}].source refers to a sampler ({d}) that doesn't exist", .{ i, source });
+            const accessor = &self.accessors[matrices];
+            if (accessor.componentType != .float) {
+                diagnostics.* = try allocator.print("skins[{d}].inverseBindMatrices refers to an accessor ({d}) which's componentType is not float", .{ i, matrices });
+                return error.InvalidGltf;
+            }
+
+            if (accessor.type != .MAT4) {
+                diagnostics.* = try allocator.print("skins[{d}].inverseBindMatrices refers to an accessor ({d}) which's type is not MAT4", .{ i, matrices });
+                return error.InvalidGltf;
+            }
+
+            if (accessor.count < skin.joints.len) {
+                diagnostics.* = try allocator.print("skins[{d}].inverseBindMatrices refers to an accessor ({d}) which's count is < skin.joints.len", .{ i, matrices });
+                return error.InvalidGltf;
+            }
+        }
+
+        var uniques: std.AutoHashMap(Integer, void) = .init(allocator);
+        defer uniques.deinit();
+        for (skin.joints, 0..) |joint, j| {
+            if (!validIndex(joint, self.nodes)) {
+                diagnostics.* = try allocator.print("skins[{d}].joints[{d}] refers to a node ({d}) that doesn't exist", .{ i, j, joint });
+                return error.InvalidGltf;
+            }
+
+            const entry = try uniques.getOrPut(joint);
+            if (entry.found_existing) {
+                diagnostics.* = try allocator.print("skins[{d}].joints[{d}] is not unique ({d})", .{ i, j, joint });
+                return error.InvalidGltf;
+            }
+        }
+    }
+
+    for (self.textures, 0..) |texture, i| {
+        if (texture.sampler) |sampler| {
+            if (!validIndex(sampler, self.samplers)) {
+                if (!validIndex(sampler, self.samplers)) {
+                    diagnostics.* = try allocator.print("textures[{d}].sampler refers to a sampler ({d}) that doesn't exist", .{ i, sampler });
                     return error.InvalidGltf;
                 }
+            }
+        }
+
+        if (texture.source) |source| {
+            if (!validIndex(source, self.images)) {
+                diagnostics.* = try allocator.print("textures[{d}].source refers to a sampler ({d}) that doesn't exist", .{ i, source });
+                return error.InvalidGltf;
             }
         }
     }
@@ -1288,6 +1256,7 @@ fn validAttributeLayout(semantic: []const u8, accessor: *const Accessor, morph: 
     const signed = accessor.componentType == .byte or accessor.componentType == .short;
     const unorm = unsigned and accessor.normalized;
     const snorm = signed and accessor.normalized;
+
     if (std.mem.eql(u8, semantic, "POSITION")) {
         return accessor.type == .VEC3 and float;
     }
@@ -1309,6 +1278,7 @@ fn validAttributeLayout(semantic: []const u8, accessor: *const Accessor, morph: 
     if (std.mem.startsWith(u8, semantic, "WEIGHTS_")) {
         return !morph and accessor.type == .VEC4 and (float or unorm);
     }
+
     // Extension-defined and application-specific attributes have their own layouts.
     return true;
 }
