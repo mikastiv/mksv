@@ -100,7 +100,7 @@ pub const Accessor = struct {
             };
         }
 
-        pub fn intType(comptime self: ComponentType) type {
+        pub fn zigType(comptime self: ComponentType) type {
             return switch (self) {
                 .byte => i8,
                 .unsigned_byte => u8,
