@@ -944,8 +944,8 @@ pub fn validate(self: *const Gltf, allocator: std.mem.Allocator, diagnostics: *?
                         return error.InvalidGltf;
                     }
 
-                    if (accessor.componentType.size() % 4 != 0 and self.bufferViews[view_index].byteStride == null) {
-                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} accessor's componentType size % 4 != 0 but bufferView.byteStride == null", .{ i, j, semantic });
+                    if ((self.bufferViews[view_index].byteStride orelse accessor.elementSize()) % 4 != 0) {
+                        diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].attributes.{s} accessor's effective byte stride is not a multiple of 4", .{ i, j, semantic });
                         return error.InvalidGltf;
                     }
                 }
@@ -1004,8 +1004,8 @@ pub fn validate(self: *const Gltf, allocator: std.mem.Allocator, diagnostics: *?
                                 return error.InvalidGltf;
                             }
 
-                            if (accessor.componentType.size() % 4 != 0 and self.bufferViews[view_index].byteStride == null) {
-                                diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} accessor's componentType size % 4 != 0 but bufferView.byteStride == null", .{ i, j, k, semantic });
+                            if ((self.bufferViews[view_index].byteStride orelse accessor.elementSize()) % 4 != 0) {
+                                diagnostics.* = try allocator.print("meshes[{d}].primitives[{d}].targets[{d}].{s} accessor's effective byte stride is not a multiple of 4", .{ i, j, k, semantic });
                                 return error.InvalidGltf;
                             }
                         }
