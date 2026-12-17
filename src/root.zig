@@ -7,6 +7,7 @@ pub const BoundedArrayAligned = bounded_array.BoundedArrayAligned;
 pub const Gltf = @import("Gltf.zig");
 pub const hash = @import("hash.zig");
 pub const image = @import("image.zig");
+pub const vmem = @import("vmem.zig");
 
 pub const KiB = 1024;
 pub const MiB = KiB * 1024;
