@@ -72,4 +72,5 @@ test {
     _ = image;
     _ = hash;
     _ = bounded_array;
+    _ = vmem;
 }

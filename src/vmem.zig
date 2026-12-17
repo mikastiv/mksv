@@ -9,6 +9,8 @@ pub fn reserve(size: usize) ![]align(page_size_min) u8 {
     assert(size > 0);
 
     const granularity = allocationGranularity();
+    assert(std.mem.isAligned(size, granularity));
+
     const rounded_size = std.mem.alignForward(usize, size, granularity);
     switch (os) {
         .linux => {
@@ -23,7 +25,7 @@ pub fn commit(memory: []align(page_size_min) u8) !void {
         .linux => {
             const result = std.os.linux.mprotect(memory.ptr, memory.len, .{ .READ = true, .WRITE = true });
             if (result != 0) {
-                const err = std.os.linux.errno(result);
+                const err = std.posix.errno(result);
                 return switch (err) {
                     .ACCES => error.AccessDenied,
                     .INVAL => error.InvalidParameters,
@@ -183,3 +185,111 @@ pub const FixedArenaAllocator = struct {
         self.offset -= memory.len;
     }
 };
+
+/// Ring buffer with two memory mapped views to the same memory
+pub const RingBuffer = struct {
+    data: []align(page_size_min) u8,
+    size: usize,
+    read_index: usize,
+    write_index: usize,
+
+    pub fn init(size: usize) !RingBuffer {
+        assert(size > 0);
+        assert(std.mem.isAligned(size, std.heap.pageSize()));
+
+        switch (os) {
+            .linux => {
+                const fd = try std.posix.memfd_create("ring_buffer", 0);
+                defer _ = std.os.linux.close(fd);
+
+                const result = std.os.linux.ftruncate(fd, @intCast(size));
+                if (result != 0) {
+                    const err = std.posix.errno(result);
+                    return switch (err) {
+                        .INTR => error.Interrupted,
+                        .INVAL, .FBIG => error.InvalidParameter,
+                        .IO => error.Io,
+                        else => std.posix.unexpectedErrno(err),
+                    };
+                }
+
+                const memory = try reserve(size * 2);
+                errdefer release(memory);
+
+                _ = try std.posix.mmap(memory.ptr, size, .{ .READ = true, .WRITE = true }, .{ .TYPE = .SHARED, .FIXED = true }, fd, 0);
+                _ = try std.posix.mmap(@alignCast(memory.ptr + size), size, .{ .READ = true, .WRITE = true }, .{ .TYPE = .SHARED, .FIXED = true }, fd, 0);
+
+                return .{
+                    .data = memory,
+                    .size = size,
+                    .read_index = 0,
+                    .write_index = 0,
+                };
+            },
+            else => @compileError("unimplemented"),
+        }
+    }
+
+    pub fn deinit(self: *const RingBuffer) void {
+        release(self.data);
+    }
+
+    pub fn len(self: *const RingBuffer) usize {
+        return self.write_index - self.read_index;
+    }
+
+    pub fn available(self: *const RingBuffer) usize {
+        return self.size - self.len();
+    }
+
+    pub fn read(self: *RingBuffer, dst: []u8) !void {
+        if (dst.len > self.len()) return error.ReadLengthTooLarge;
+
+        @memcpy(dst, self.data[self.read_index..][0..dst.len]);
+        self.read_index += dst.len;
+
+        if (self.read_index >= self.size) {
+            self.read_index -= self.size;
+            self.write_index -= self.size;
+        }
+    }
+
+    pub fn readStruct(self: *RingBuffer, comptime T: type) !T {
+        var dst: T = undefined;
+        try self.read(std.mem.asBytes(&dst));
+        return dst;
+    }
+
+    pub fn write(self: *RingBuffer, data: []const u8) !void {
+        if (data.len > self.available()) return error.WriteLengthTooLarge;
+
+        @memcpy(self.data[self.write_index..][0..data.len], data);
+        self.write_index += data.len;
+    }
+
+    pub fn writeStruct(self: *RingBuffer, comptime T: type, data: T) !void {
+        try self.write(std.mem.asBytes(&data));
+    }
+};
+
+test "ring buffer" {
+    var rb: RingBuffer = try .init(std.heap.pageSize());
+    defer rb.deinit();
+
+    const data = "Hello World!";
+    try rb.write(data);
+
+    try std.testing.expect(std.mem.eql(u8, rb.data[0..12], rb.data[std.heap.pageSize()..][0..12]));
+
+    var result: [64]u8 = undefined;
+    try std.testing.expectError(error.ReadLengthTooLarge, rb.read(&result));
+    try rb.read(result[0..12]);
+
+    try std.testing.expect(std.mem.eql(u8, data, result[0..12]));
+
+    try std.testing.expectError(error.ReadLengthTooLarge, rb.read(&result));
+
+    const big_buffer = try std.testing.allocator.alloc(u8, std.heap.pageSize() + 1);
+    defer std.testing.allocator.free(big_buffer);
+    try std.testing.expectError(error.WriteLengthTooLarge, rb.write(big_buffer));
+}
