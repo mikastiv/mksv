@@ -149,6 +149,8 @@ pub const FixedArenaAllocator = struct {
     fn resize(ctx: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, ret_addr: usize) bool {
         _ = ret_addr;
 
+        if (memory.len == new_len) return true;
+
         assert(memory.len > 0);
         assert(alignment.check(@intFromPtr(memory.ptr)));
 

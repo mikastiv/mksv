@@ -187,8 +187,7 @@ pub const Accessor = struct {
         return columns * std.mem.alignForward(Integer, columns * component_size, 4);
     }
 
-    pub fn iterator(self: *const Accessor, comptime T: type, gltf: *const Gltf, binary: []const u8) Iterator(T) {
-        // TODO: support multiple binary data blob
+    pub fn iterator(self: *const Accessor, comptime T: type, gltf: *const Gltf, buffers: []const []const u8) Iterator(T) {
         // TODO: support data URIs
 
         assert(self.sparse == null); // not supported
@@ -200,13 +199,14 @@ pub const Accessor = struct {
         assert(element_size == packed_size); // TODO: decode padded matrix columns.
 
         const buffer_view = &gltf.bufferViews[self.bufferView.?];
+        const buffer = buffers[buffer_view.buffer];
 
         const stride = if (buffer_view.byteStride) |stride| stride else element_size;
         const start = @as(usize, self.byteOffset) + buffer_view.byteOffset;
         const end = start + @as(usize, self.count - 1) * stride + element_size;
 
         return .{
-            .buffer = binary[start..end],
+            .buffer = buffer[start..end],
             .stride = stride,
             .count = self.count,
             .index = 0,
@@ -528,6 +528,24 @@ pub fn getExtensionValue(self: *const Gltf, comptime T: type, allocator: std.mem
     return try std.json.parseFromValueLeaky(T, allocator, value, .{ .ignore_unknown_fields = true });
 }
 
+pub fn loadBuffers(self: *const Gltf, allocator: std.mem.Allocator, io: std.Io, basedir: []const u8) ![]const []const u8 {
+    var data: std.ArrayList([]const u8) = try .initCapacity(allocator, self.buffers.len);
+
+    for (self.buffers) |buffer| {
+        if (buffer.uri) |uri| {
+            const bytes = try loadUri(allocator, io, basedir, uri);
+            data.appendAssumeCapacity(bytes[0..buffer.byteLength]);
+        } else if (self.binary) |binary| {
+            const bytes = binary[0..buffer.byteLength];
+            data.appendAssumeCapacity(bytes);
+        } else {
+            return error.MissingBufferData;
+        }
+    }
+
+    return try data.toOwnedSlice(allocator);
+}
+
 pub fn loadUri(allocator: std.mem.Allocator, io: std.Io, basedir: []const u8, uri: []const u8) ![]u8 {
     if (std.mem.startsWith(u8, uri, "data:")) @panic("unimplemented");
 
@@ -665,6 +683,11 @@ pub fn validate(self: *const Gltf, allocator: std.mem.Allocator, diagnostics: *?
     for (self.buffers, 0..) |buffer, i| {
         if (buffer.byteLength < 1) {
             diagnostics.* = try allocator.print("buffers[{d}].byteLength < 1", .{i});
+            return error.InvalidGltf;
+        }
+
+        if (buffer.uri == null and self.binary == null) {
+            diagnostics.* = try allocator.print("buffers[{d}].uri == null and no binary chunk was found", .{i});
             return error.InvalidGltf;
         }
     }
