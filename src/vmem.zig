@@ -66,14 +66,14 @@ pub fn allocationGranularity() usize {
 /// Fixed memory space arena that grows in place by committing memory
 pub const FixedArenaAllocator = struct {
     memory: []align(page_size_min) u8,
-    offset: usize,
+    allocated: usize,
     committed: usize,
 
     pub fn init(max_size: usize) !FixedArenaAllocator {
         const memory = try reserve(max_size);
         return .{
             .memory = memory,
-            .offset = 0,
+            .allocated = 0,
             .committed = 0,
         };
     }
@@ -82,9 +82,9 @@ pub const FixedArenaAllocator = struct {
         release(self.memory);
     }
 
-    /// Releases memory after size_to_keep, aligned up to page boundary
-    pub fn releaseMemory(self: *FixedArenaAllocator, size_to_keep: usize) !void {
-        const size = std.mem.alignForward(usize, size_to_keep, std.heap.pageSize());
+    /// Releases memory after marker, rounded up to page boundary
+    pub fn releaseMemory(self: *FixedArenaAllocator, marker: usize) !void {
+        const size = std.mem.alignForward(usize, marker, std.heap.pageSize());
         if (size == self.committed) return;
 
         assert(size < self.memory.len);
@@ -92,15 +92,19 @@ pub const FixedArenaAllocator = struct {
         assert(self.committed > 0);
 
         try decommit(@alignCast(self.memory[size..self.committed]));
-        self.offset = @min(self.offset, size);
+        self.allocated = @min(self.allocated, size);
         self.committed = size;
     }
 
-    /// Resets the arena to offset
-    pub fn reset(self: *FixedArenaAllocator, offset: usize) void {
-        assert(offset <= self.offset);
+    pub fn getMarker(self: *const FixedArenaAllocator) usize {
+        return self.allocated;
+    }
 
-        self.offset = offset;
+    /// Frees memory allocated after marker
+    pub fn freeMarker(self: *FixedArenaAllocator, marker: usize) void {
+        assert(marker <= self.allocated);
+
+        self.allocated = marker;
     }
 
     /// Ensures size memory is committed
@@ -134,14 +138,14 @@ pub const FixedArenaAllocator = struct {
         const self: *FixedArenaAllocator = @ptrCast(@alignCast(ctx));
 
         const addr: usize = @intFromPtr(self.memory.ptr);
-        const base = alignment.forward(addr + self.offset) - addr;
+        const base = alignment.forward(addr + self.allocated) - addr;
         const end = base + len;
 
         if (end > self.memory.len) return null;
 
         self.ensureCommitted(end) catch return null;
 
-        self.offset = end;
+        self.allocated = end;
 
         return self.memory.ptr + base;
     }
@@ -156,16 +160,16 @@ pub const FixedArenaAllocator = struct {
 
         const self: *FixedArenaAllocator = @ptrCast(@alignCast(ctx));
 
-        if (self.memory.ptr + self.offset != memory.ptr + memory.len) return false;
+        if (self.memory.ptr + self.allocated != memory.ptr + memory.len) return false;
 
-        const start = self.offset - memory.len;
+        const start = self.allocated - memory.len;
         const end = start + new_len;
 
         if (end > self.memory.len) return false;
 
         self.ensureCommitted(end) catch return false;
 
-        self.offset = end;
+        self.allocated = end;
 
         return true;
     }
@@ -182,9 +186,9 @@ pub const FixedArenaAllocator = struct {
 
         const self: *FixedArenaAllocator = @ptrCast(@alignCast(ctx));
 
-        if (self.memory.ptr + self.offset != memory.ptr + memory.len) return;
+        if (self.memory.ptr + self.allocated != memory.ptr + memory.len) return;
 
-        self.offset -= memory.len;
+        self.allocated -= memory.len;
     }
 };
 
