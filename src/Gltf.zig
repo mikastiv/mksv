@@ -528,8 +528,9 @@ pub fn getExtensionValue(self: *const Gltf, comptime T: type, allocator: std.mem
     return try std.json.parseFromValueLeaky(T, allocator, value, .{ .ignore_unknown_fields = true });
 }
 
-pub fn loadBuffers(self: *const Gltf, allocator: std.mem.Allocator, io: std.Io, basedir: []const u8) ![]const []const u8 {
+pub fn loadBuffers(self: *const Gltf, allocator: std.mem.Allocator, io: std.Io, basedir: std.Io.Dir) ![]const []const u8 {
     var data: std.ArrayList([]const u8) = try .initCapacity(allocator, self.buffers.len);
+    errdefer data.deinit(allocator);
 
     for (self.buffers) |buffer| {
         if (buffer.uri) |uri| {
@@ -546,13 +547,40 @@ pub fn loadBuffers(self: *const Gltf, allocator: std.mem.Allocator, io: std.Io, 
     return try data.toOwnedSlice(allocator);
 }
 
-pub fn loadUri(allocator: std.mem.Allocator, io: std.Io, basedir: []const u8, uri: []const u8) ![]u8 {
-    if (std.mem.startsWith(u8, uri, "data:")) @panic("unimplemented");
+pub fn loadUri(allocator: std.mem.Allocator, io: std.Io, basedir: std.Io.Dir, uri: []const u8) ![]u8 {
+    if (std.mem.cutPrefix(u8, uri, "data:")) |data_uri| {
+        const mime = std.mem.sliceTo(data_uri, ';');
 
-    const dir = try std.Io.Dir.cwd().openDir(io, basedir, .{});
-    defer dir.close(io);
+        var known = std.mem.eql(u8, mime, "application/gltf-buffer");
+        known |= std.mem.eql(u8, mime, "application/octet-stream");
+        known |= std.mem.eql(u8, mime, @tagName(Image.MimeType.@"image/png"));
+        known |= std.mem.eql(u8, mime, @tagName(Image.MimeType.@"image/jpeg"));
 
-    return try dir.readFileAlloc(io, uri, allocator, .limited(std.math.maxInt(u32)));
+        if (!known) {
+            return error.InvalidDataUri;
+        }
+
+        const base64 = std.mem.sliceTo(data_uri[mime.len..], ',');
+        if (!std.mem.eql(u8, base64, ";base64")) {
+            return error.InvalidDataUri;
+        }
+
+        const data_start = mime.len + base64.len + 1;
+        if (data_start >= data_uri.len) {
+            return error.InvalidDataUri;
+        }
+
+        const data = data_uri[data_start..];
+        const output_len = try std.base64.standard.Decoder.calcSizeForSlice(data);
+        const buffer = try allocator.alloc(u8, output_len);
+        errdefer allocator.free(buffer);
+
+        try std.base64.standard.Decoder.decode(buffer, data);
+
+        return buffer;
+    }
+
+    return try basedir.readFileAlloc(io, uri, allocator, .limited(std.math.maxInt(u32)));
 }
 
 pub fn validate(self: *const Gltf, allocator: std.mem.Allocator, diagnostics: *?[]const u8) !void {
