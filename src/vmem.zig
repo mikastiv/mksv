@@ -195,9 +195,11 @@ pub const RingBuffer = struct {
     read_index: usize,
     write_index: usize,
 
-    pub fn init(size: usize) !RingBuffer {
-        assert(size > 0);
-        assert(std.mem.isAligned(size, std.heap.pageSize()));
+    pub fn init(minimum_size: usize) !RingBuffer {
+        assert(minimum_size > 0);
+
+        const granularity = allocationGranularity();
+        const size = std.mem.alignForward(usize, minimum_size, granularity);
 
         switch (os) {
             .linux => {
@@ -275,7 +277,7 @@ pub const RingBuffer = struct {
 };
 
 test "ring buffer" {
-    var rb: RingBuffer = try .init(std.heap.pageSize());
+    var rb: RingBuffer = try .init(512);
     defer rb.deinit();
 
     const data = "Hello World!";
